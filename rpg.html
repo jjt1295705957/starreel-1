@@ -311,9 +311,9 @@
         <h1 class="text-2xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-200 via-yellow-400 to-cyan-300 bg-clip-text text-transparent mb-1">
           별빛 릴 RPG 3D
         </h1>
-        <p class="text-amber-300 font-bold text-sm sm:text-base mb-4">200영웅 액션</p>
+        <p class="text-amber-300 font-bold text-sm sm:text-base mb-4">멈춘 릴을 다시 돌려라</p>
         <p class="text-slate-300 text-xs sm:text-sm leading-relaxed mb-6">
-          별빛 릴 디펜스의 영웅 200명을 소환하고<br />
+          열두 별조각을 모아 멈춘 하늘의 릴을 되살리세요.<br />영웅 200명을 소환해 계절의 수호자와 맞서고<br />
           4인 스쿼드와 함께 몰려오는 보스와 몬스터를 격퇴하세요!
         </p>
         <div class="flex flex-col gap-2.5">
@@ -463,6 +463,9 @@
       </button>
       <button id="btn-open-gear" class="dock-btn btn-gold">
         <span>🛡️</span><span>장비</span>
+      </button>
+      <button id="btn-open-story" class="dock-btn btn-neon">
+        <span>📖</span><span>일지</span>
       </button>
       <button id="btn-open-craft" class="dock-btn btn-neon">
         <span>🔮</span><span>히든조합</span>
@@ -2032,7 +2035,8 @@
       const crit = Math.min(0.85, 0.12 + state.traits.crit * 0.03 + state.perkMult.crit);
       const goldMult = (1 + state.traits.gold * 0.12) * state.perkMult.gold;
       const _g = GEAR.pb();
-      return { atk: Math.round(atk * (1 + _g.atk)), maxHp: Math.round(maxHp * (1 + _g.hp)), aspd: aspd * (1 + _g.aspd), mspd: mspd * (1 + _g.mspd), crit: Math.min(0.95, crit + _g.crit), goldMult: goldMult * (1 + _g.gold) };
+      const _sb = window.STORY_BUFF ? window.STORY_BUFF() : 1;
+      return { atk: Math.round(atk * (1 + _g.atk) * _sb), maxHp: Math.round(maxHp * (1 + _g.hp) * _sb), aspd: aspd * (1 + _g.aspd), mspd: mspd * (1 + _g.mspd), crit: Math.min(0.95, crit + _g.crit), goldMult: goldMult * (1 + _g.gold) };
     }
 
     function getHeroStats(heroId) {
@@ -3757,6 +3761,7 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
       generateWaveZones();
       genEvents();
       showToast(`WAVE ${w} 시작!`, 'text-cyan-300');
+      try { STORY.onWave(w); } catch (e) {}
       if (w % 5 === 0) {
         GameAudio.bossWarn();
         spawnEnemy(true);
@@ -3786,7 +3791,7 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
         name: isBoss ? `${mesh.userData.bossName} Lv.${state.wave}` : (SR.mon[monIdx] || '몬스터'),
         mesh, flash: 0, atkCd: 0, el: isBoss ? BOSS_ELEM[seasonBossIdx()] : MON_ELEM[monIdx]
       });
-      if (isBoss) { const _b = state.enemies[state.enemies.length - 1]; BOSSX.apply(_b); BOSSX.intro(_b); }
+      if (isBoss) { const _b = state.enemies[state.enemies.length - 1]; BOSSX.apply(_b); BOSSX.intro(_b); try { STORY.onBossSpawn(_b); } catch (e) {} }
     }
 
     /* ============================================================
@@ -3879,6 +3884,7 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
         const shardsGain = 4 + Math.floor(state.wave / 5);
         DROP.shard(enemy, shardsGain);
         showToast(`보스 처치! +${goldGain}G, 파편 +${shardsGain}`, 'text-amber-300');
+        try { STORY.onBossDown(enemy); } catch (e) {}
       } else if (Math.random() < 0.12) {
         DROP.shard(enemy, 1);
       }
@@ -4389,11 +4395,253 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
     /* ============================================================
      *  10. 시작 화면 & 버튼 바인딩
      * ============================================================ */
+    /* ===================== 📖 스토리 시스템 (프롤로그 · 챕터 · 보스 대사 · 별조각 · 일지 · 엔딩) ===================== */
+    window.STORY = (function () {
+      const K = 'starreel_story_v1';
+      let S = { frags: [], seen: {}, end: 0 };
+      const load = () => { try { const d = JSON.parse(localStorage.getItem(K) || 'null'); if (d) S = Object.assign({ frags: [], seen: {}, end: 0 }, d); } catch (e) {} };
+      const save = () => { try { localStorage.setItem(K, JSON.stringify(S)); } catch (e) {} };
+      const SPK = {
+        monk: { n: '무명 승려', ic: '🧘', c: '#fcd34d' },
+        lumi: { n: '별빛 정령 루미', ic: '✨', c: '#67e8f9' },
+        lord: { n: '정지의 군주 녹턴', ic: '🌑', c: '#c084fc' },
+        narr: { n: '', ic: '', c: '#cbd5e1' }
+      };
+      const PROLOGUE = [
+        ['narr', '하늘에는 별과 계절을 돌리는 거대한 톱니바퀴, 「별빛 릴」이 있었다.'],
+        ['narr', '그러던 어느 밤, 릴이 멈췄다. 열두 개의 별조각이 부서져 땅으로 흩어졌다.'],
+        ['narr', '계절의 수호자들은 별조각의 빛에 홀려 폭주하기 시작했고, 세상의 시간은 멈춰 갔다.'],
+        ['lumi', '일어나세요, 여행자님! 저는 릴의 마지막 불빛, 루미예요.'],
+        ['lumi', '열두 별조각을 모두 모아야 릴이 다시 돌아요. 도와주시겠어요?'],
+        ['monk', '……계절이 돌지 않는 까닭이 그것이었군. 길을 안내해라.']
+      ];
+      const CH = [
+        { t: '멈춘 릴', f: '새벽의 조각', sum: '첫 별조각은 봄의 숲 깊은 곳에서 폭주한 수호자가 품고 있었다.',
+          intro: [['lumi', '첫 조각은 이 봄의 숲에 있어요. 숲의 수호자가 빛에 사로잡혀 버렸어요.'], ['lumi', '(팁) 아래의 ✨소환 버튼으로 동료 영웅을 불러 4인 파티를 꾸려 보세요.']],
+          bi: '별조각의 빛이… 나를 놓아주지 않는다…!', bd: '고맙다, 나그네… 빛이 가라앉는구나.' },
+        { t: '타오르는 초원', f: '한낮의 조각', sum: '뜨거운 초원에서 두 번째 조각을 되찾았다. 속성의 상성을 읽는 법을 배웠다.',
+          intro: [['lumi', '여름 초원은 열기 때문에 적들이 더 빨라요. 조심하세요!'], ['monk', '불에는 물, 물에는 번개. 속성을 읽으면 길이 보인다.'], ['lumi', '(팁) 몬스터 머리 위 속성 아이콘과 내 속성이 상성이면 피해가 커져요.']],
+          bi: '태양이… 너무 가까워… 모두 태워 버리겠다!', bd: '불길이 잦아든다… 시원하군.' },
+        { t: '단풍 속의 속삭임', f: '노을의 조각', sum: '가을 단풍길에서 속삭임이 들렸다. "멈춘 것은 아름답다."',
+          intro: [['lumi', '단풍길에서 이상한 속삭임이 들려요… 골드는 넉넉하지만 적이 단단해요.'], ['lord', '(먼 속삭임) 멈춘 것은… 아름답다…'], ['monk', '누군가 지켜보고 있다.'], ['lumi', '(팁) 🛡️장비를 부위별로 강화해 두면 겨울을 버틸 수 있어요.']],
+          bi: '들리느냐… 군주께서… 나를 부르신다…', bd: '속삭임이… 멀어진다. 조심하게, 군주가 깨어 있다.' },
+        { t: '얼어붙은 시간', f: '한밤의 조각', sum: '첫 해의 겨울, 시간이 얼어붙은 설원에서 네 번째 조각을 모았다.',
+          intro: [['lumi', '겨울은 시간이 얼어붙은 계절이에요. 적 체력이 25%나 높아요.'], ['monk', '첫 해의 마지막 조각이다. 서두르지 않겠다.'], ['lumi', '(팁) 🔮히든조합으로 숨은 영웅을 깨우면 큰 힘이 돼요.']],
+          bi: '얼어라… 모든 것이 멈추면… 더는 아프지 않을 것이다…', bd: '얼음이 녹는 소리… 오랜만이군.' },
+        { t: '다시 피는 꽃', f: '새싹의 조각', sum: '두 번째 해의 봄. 정지의 군주 녹턴의 존재가 처음 드러났다.',
+          intro: [['narr', '두 번째 해의 봄. 같은 숲이지만 어둠이 더 짙어졌다.'], ['lord', '왜 다시 돌리려 하느냐. 멈춘 세계는 더 이상 늙지도, 아프지도 않다.'], ['monk', '돌아야 시간이 흐르고, 꽃도 지고, 또 피는 법이다.']],
+          bi: '군주여, 힘을 주소서… 이 숲을 영원히 지키겠나이다!', bd: '꽃이 다시… 피어난다…' },
+        { t: '폭풍의 바다', f: '파도의 조각', sum: '수호자들은 원래 계절을 지키던 이들이었다. 쓰러뜨리는 것이 아니라 풀어 주는 싸움이었다.',
+          intro: [['lumi', '수호자들은 원래 계절을 지키던 분들이었어요. 별조각 때문에 변했을 뿐이에요.'], ['monk', '그렇다면 쓰러뜨리는 게 아니라 풀어 줘야겠지.']],
+          bi: '파도가 외친다… 부숴라, 가라앉혀라…!', bd: '바다가 고요해졌다. 고맙소.' },
+        { t: '황금 들녘의 배신', f: '황금의 조각', sum: '옛 동료였던 수호자와 맞섰다. 그는 군주의 속삭임에 가장 먼저 무너진 자였다.',
+          intro: [['lumi', '이번 수호자는… 릴을 함께 지키던 옛 동료예요.'], ['monk', '아는 얼굴이라 해서 손을 늦추진 않는다. 그게 그를 구하는 길이다.']],
+          bi: '오랜만이군, 루미. 이제 와서 릴을 돌려 무엇 하려고?', bd: '미안하다… 루미. 내가 약했다.' },
+        { t: '고요한 설원', f: '고요의 조각', sum: '눈이 소리를 삼키는 설원. 군주의 영역이 가까워졌음을 느꼈다.',
+          intro: [['narr', '눈이 소리를 삼킨다. 숨소리조차 멀게 들린다.'], ['monk', '군주의 영역이 가깝다.'], ['lumi', '조금만 더요… 이제 별조각이 일곱 개나 모였어요!']],
+          bi: '조용히… 조용히 하라… 소란은 군주께서 싫어하신다…', bd: '고요가… 부서졌다… 이제야 숨이 쉬어지는군.' },
+        { t: '뿌리 깊은 어둠', f: '뿌리의 조각', sum: '세 번째 해의 봄. 별조각을 모을수록 승려의 빛은 무거워졌다.',
+          intro: [['lord', '별조각을 모을수록 네 빛도 무거워진다. 언제까지 짊어질 수 있겠느냐.'], ['monk', '무겁기에 놓지 않는 것이다.'], ['lumi', '괜찮아요. 저도, 동료들도 함께 짊어질게요.']],
+          bi: '뿌리는 깊다… 어둠은 더 깊다…!', bd: '뿌리가 풀렸다… 빛이 스민다.' },
+        { t: '태양의 시험', f: '태양의 조각', sum: '태양의 시험을 통과했다. 동료들의 힘이 하나로 모였다.',
+          intro: [['lumi', '수호자가 시험을 내걸었어요. 빛을 견딜 자격이 있는지 보겠대요.'], ['monk', '받아들이겠다.']],
+          bi: '증명해라! 별빛을 짊어질 그릇인지를!', bd: '… 합격이다. 가라, 별빛의 지킴이여.' },
+        { t: '마지막 단풍', f: '황혼의 조각', sum: '마지막 가을. 군주의 성이 가까워질수록 별조각의 울림이 커졌다.',
+          intro: [['narr', '마지막 가을의 단풍이 바람에 흩날린다.'], ['lumi', '열한 번째 조각이에요. 이것만 모으면 군주의 성으로 갈 수 있어요.'], ['lord', '오너라. 마지막 겨울에서 기다리겠다.']],
+          bi: '이 단풍이 지면… 모든 것이 끝난다… 그러니 지지 마라…', bd: '단풍이 진다… 그래도 내년에 또 피겠지.' },
+        { t: '정지의 군주', f: '별빛 릴의 심장', sum: '마지막 겨울. 정지의 군주 녹턴과 마주했다.',
+          intro: [['narr', '마지막 겨울. 얼어붙은 하늘 아래, 멈춘 릴이 보인다.'], ['lord', '왔구나. 열한 개의 조각을 들고서. 마지막 하나는 내가 쥐고 있다.'], ['monk', '그것을 돌려받으러 왔다.'], ['lumi', '모두의 힘을 모아요, 여행자님!']],
+          bi: '…나는 녹턴. 이 몸을 빌려 영원한 밤을 주겠다!', bd: '…빛이… 돌아간다…' }
+      ];
+      const ENDING = [
+        ['narr', '마지막 별조각이 릴의 중심에 박혔다. 멈춰 있던 톱니바퀴가 천천히 움직이기 시작한다.'],
+        ['lumi', '릴이 돌아요… 계절이 움직여요! 해냈어요, 여행자님!'],
+        ['lord', '(희미해지며) 멈춤도… 한때의 쉼일 뿐… 별이 질 때마다… 나는 돌아온다…'],
+        ['monk', '그때도 돌려주마. 별이 질 때마다.'],
+        ['narr', '— 제1부 끝 —'],
+        ['narr', '별빛은 계속 흩어진다. 「별빛 시련」이 열렸습니다. 얼마나 멀리 갈 수 있을까요?']
+      ];
+      const ENDLESS = ['릴은 돌고 있지만, 새로 떨어진 별조각이 또 수호자를 홀리고 있다.', '군주의 그림자가 다시 길어진다. 시련은 끝나지 않는다.', '더 멀리, 더 높이. 승려의 발걸음은 멈추지 않는다.'];
+      const SEAS = ['spring', 'summer', 'autumn', 'winter'];
+      const ELORE = { fire: '불꽃의 별조각에 이끌려', water: '물결의 별조각에 이끌려', thunder: '번개의 별조각에 이끌려', earth: '대지의 별조각에 이끌려', wind: '바람의 별조각에 이끌려', ice: '얼음의 별조각에 이끌려', light: '빛의 별조각에 이끌려', dark: '어둠의 별조각에 이끌려' };
+      const RLORE = { mecha: '비전의 문헌을 파던 학자가', divine: '신전에서 기도하던 이가', beast: '숲과 짐승의 목소리를 따르던 이가' };
+
+      /* ---- 스타일 / 레이어 ---- */
+      const st = document.createElement('style');
+      st.textContent = `
+#story-layer{position:fixed;inset:0;z-index:70;display:none;font-family:inherit}
+#story-layer.on{display:block}
+#story-dim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(3,6,18,.15),rgba(3,6,18,.72) 60%,rgba(3,6,18,.9))}
+.st-bar{position:absolute;left:0;right:0;height:9vh;background:#02040c}
+.st-bar.t{top:0}.st-bar.b{bottom:0}
+#story-box{position:absolute;left:50%;transform:translateX(-50%);bottom:max(5vh,34px);width:min(94vw,640px);border-radius:22px;padding:14px 16px 12px;background:rgba(10,12,26,.92);border:1px solid rgba(251,191,36,.5);box-shadow:0 0 30px rgba(251,191,36,.18),0 14px 40px rgba(0,0,0,.6);color:#f1f5f9}
+#story-head{display:flex;align-items:center;gap:10px;margin-bottom:8px;min-height:44px}
+#story-pic{width:48px;height:48px;border-radius:14px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:26px;overflow:hidden;flex:none}
+#story-pic img{width:100%;height:100%;object-fit:contain}
+#story-name{font-weight:900;font-size:14px;letter-spacing:.02em}
+#story-text{font-size:15px;line-height:1.65;min-height:76px;word-break:keep-all;white-space:pre-wrap}
+#story-text.narr{font-style:italic;color:#cbd5e1;text-align:center;padding-top:6px}
+#story-foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:11px;color:#94a3b8}
+#story-skip{pointer-events:auto;background:rgba(51,65,85,.7);border:1px solid rgba(148,163,184,.4);color:#e2e8f0;border-radius:10px;padding:5px 10px;font-size:11px;font-weight:800}
+#story-next{animation:stBlink 1s infinite;color:#fbbf24;font-weight:900}
+@keyframes stBlink{50%{opacity:.25}}
+#story-card{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:65;text-align:center;pointer-events:none;opacity:0;width:min(92vw,520px)}
+#story-card.show{animation:stCard 4.2s ease forwards}
+@keyframes stCard{0%{opacity:0;transform:translate(-50%,-44%) scale(.96)}12%{opacity:1;transform:translate(-50%,-50%) scale(1)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-54%)}}
+#story-card .k{font-size:11px;letter-spacing:.4em;color:#67e8f9;font-weight:800}
+#story-card .t{font-size:30px;font-weight:900;margin:4px 0;background:linear-gradient(90deg,#fde68a,#fbbf24,#67e8f9);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 24px rgba(251,191,36,.4)}
+#story-card .s{font-size:13px;color:#e2e8f0;font-weight:700}
+#story-card .l{width:56%;height:2px;margin:8px auto;background:linear-gradient(90deg,transparent,#fbbf24,transparent)}
+#story-banner{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:64;width:min(92vw,460px);padding:10px 14px;border-radius:16px;background:rgba(40,8,16,.9);border:1px solid rgba(248,113,113,.6);color:#fff;text-align:center;pointer-events:none;opacity:0}
+#story-banner.show{animation:stBan 3.6s ease forwards}
+#story-banner.frag{background:rgba(30,24,6,.92);border-color:rgba(251,191,36,.8)}
+@keyframes stBan{0%{opacity:0;transform:translate(-50%,-10px)}10%{opacity:1;transform:translate(-50%,0)}85%{opacity:1}100%{opacity:0}}
+#story-banner .n{font-weight:900;font-size:13px;color:#fca5a5}
+#story-banner.frag .n{color:#fde68a}
+#story-banner .q{font-size:13px;margin-top:3px;line-height:1.5}
+.jr-sec{margin-bottom:14px}.jr-h{font-weight:900;color:#fde68a;font-size:14px;margin-bottom:6px}
+.jr-frags{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.jr-fr{aspect-ratio:1;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#475569}
+.jr-fr.on{background:radial-gradient(circle,rgba(253,224,71,.35),rgba(30,27,75,.7));border-color:#fbbf24;color:#fde047;box-shadow:0 0 10px rgba(251,191,36,.4)}
+.jr-ch{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);margin-bottom:6px;font-size:12px;line-height:1.5}
+.jr-ch b{color:#fde68a}.jr-ch.lock{opacity:.45}
+.jr-hero{display:flex;gap:8px;align-items:flex-start;padding:7px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);margin-bottom:5px;font-size:11.5px;line-height:1.5;color:#cbd5e1}
+.jr-hero img{width:38px;height:50px;object-fit:contain;flex:none}
+.jr-hero b{color:#fff;font-size:12.5px}
+`;
+      document.head.appendChild(st);
+      const layer = document.createElement('div'); layer.id = 'story-layer';
+      layer.innerHTML = '<div id="story-dim"></div><div class="st-bar t"></div><div class="st-bar b"></div><div id="story-box"><div id="story-head"><div id="story-pic"></div><div id="story-name"></div></div><div id="story-text"></div><div id="story-foot"><button id="story-skip">건너뛰기 ▶▶</button><span id="story-next">▼ 터치</span></div></div>';
+      document.body.appendChild(layer);
+      const card = document.createElement('div'); card.id = 'story-card'; document.body.appendChild(card);
+      const banner = document.createElement('div'); banner.id = 'story-banner'; document.body.appendChild(banner);
+      const $ = id => document.getElementById(id);
+
+      /* ---- 대화 재생 ---- */
+      const queue = []; let cur = null, idx = 0, typing = null, full = '', pos = 0, onDone = null, busy = false;
+      function pic(k) {
+        const el = $('story-pic'); const sp = SPK[k];
+        el.innerHTML = '';
+        if (k === 'monk') { try { const p = heroPortrait(51); if (p) { el.innerHTML = '<img src="' + p + '">'; return; } } catch (e) {} }
+        el.textContent = sp.ic;
+      }
+      function typeLine() {
+        const L = cur[idx], sp = SPK[L[0]] || SPK.narr; full = L[1]; pos = 0;
+        const nm = L[2] || sp.n;
+        $('story-name').textContent = nm; $('story-name').style.color = sp.c;
+        $('story-head').style.display = L[0] === 'narr' ? 'none' : 'flex';
+        $('story-text').className = L[0] === 'narr' ? 'narr' : '';
+        $('story-text').textContent = ''; $('story-next').style.visibility = 'hidden';
+        if (L[0] !== 'narr') pic(L[0]);
+        clearInterval(typing);
+        typing = setInterval(() => { pos += 1; $('story-text').textContent = full.slice(0, pos); if (pos >= full.length) { clearInterval(typing); typing = null; $('story-next').style.visibility = 'visible'; } }, 26);
+      }
+      function advance() {
+        if (!cur) return;
+        if (typing) { clearInterval(typing); typing = null; $('story-text').textContent = full; $('story-next').style.visibility = 'visible'; return; }
+        idx++; if (idx >= cur.length) return endScene(); typeLine();
+      }
+      function endScene() {
+        clearInterval(typing); typing = null; cur = null; layer.classList.remove('on');
+        const cb = onDone; onDone = null;
+        if (queue.length) { setTimeout(next, 120); return; }
+        busy = false;
+        if (!state.gameOver) state.paused = !!state.manualPause || !modalBackdrop.classList.contains('hidden');
+        if (cb) cb();
+      }
+      function next() {
+        const q = queue.shift(); if (!q) { busy = false; return; }
+        cur = q.lines; idx = 0; onDone = q.done || null; busy = true; state.paused = true;
+        layer.classList.add('on'); typeLine();
+      }
+      function play(lines, done) { queue.push({ lines, done }); if (!busy) next(); }
+      layer.addEventListener('click', e => { if (e.target.id === 'story-skip') return; advance(); });
+      $('story-skip').addEventListener('click', e => { e.stopPropagation(); endScene(); });
+      window.addEventListener('keydown', e => { if (busy && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); e.stopPropagation(); advance(); } }, true);
+
+      /* ---- 카드 / 배너 ---- */
+      function showCard(k, t, s) {
+        card.className = ''; void card.offsetWidth;
+        card.innerHTML = '<div class="k">' + k + '</div><div class="l"></div><div class="t">' + t + '</div><div class="s">' + s + '</div><div class="l"></div>';
+        card.className = 'show';
+      }
+      function showBanner(name, q, frag) {
+        banner.className = frag ? 'frag' : ''; void banner.offsetWidth;
+        banner.innerHTML = '<div class="n">' + name + '</div><div class="q">' + q + '</div>'; banner.className = (frag ? 'frag ' : '') + 'show';
+      }
+      const stageOf = w => Math.floor((w - 1) / 5);
+
+      /* ---- 훅 ---- */
+      function begin(cont) {
+        if (!cont) { S = { frags: [], seen: {}, end: 0 }; save(); } else load();
+        if (!cont) play(PROLOGUE);
+      }
+      function onWave(w) {
+        if (w % 5 !== 1) return;
+        const sg = stageOf(w), B = BIOMES[sg % 4];
+        if (sg < 12) {
+          const c = CH[sg];
+          showCard('CHAPTER ' + (sg + 1), c.t, B.icon + ' ' + B.name);
+          if (!S.seen[sg]) { S.seen[sg] = 1; save(); setTimeout(() => play(c.intro), 1200); }
+        } else {
+          const n = sg - 11;
+          showCard('별빛 시련', '시련 ' + n, B.icon + ' ' + B.name);
+          if (n === 1 && !S.seen.e1) { S.seen.e1 = 1; save(); }
+          if (!S.seen['e' + n] && n <= 6) { S.seen['e' + n] = 1; save(); setTimeout(() => play([['narr', ENDLESS[(n - 1) % ENDLESS.length]]]), 1200); }
+        }
+      }
+      function onBossSpawn(e) {
+        const w = state.wave, sg = stageOf(w); e.sst = sg;
+        const nm = (e.mesh && e.mesh.userData && e.mesh.userData.bossName) || '수호자';
+        const q = sg < 12 ? CH[sg].bi : '별빛이 흔들린다… 시련은 끝나지 않았다!';
+        showBanner('⚠️ ' + nm, '“' + q + '”', false);
+      }
+      function onBossDown(e) {
+        const sg = e.sst !== undefined ? e.sst : stageOf(state.wave);
+        if (sg >= 12) { showBanner('✨ 별빛 시련 돌파', '새 별조각의 힘이 느껴진다.', true); state.shards += 2; return; }
+        if (S.frags.indexOf(sg) >= 0) return;
+        S.frags.push(sg); save();
+        const c = CH[sg], g = 150 * (sg + 1), sh = 3 + Math.floor(sg / 2);
+        state.gold += g; state.shards += sh;
+        showBanner('✨ ' + c.f + ' 획득!  (' + S.frags.length + '/12)', '“' + c.bd + '”  💰+' + g + '  💎+' + sh + '  공격·체력 +2%', true);
+        try { const pst = getPlayerStats(); state.player.maxHp = pst.maxHp; } catch (x) {}
+        if (sg === 11 && !S.end) { S.end = 1; save(); setTimeout(() => { play(ENDING, () => { state.gold += 3000; state.shards += 30; showToast('🏆 제1부 클리어! 💰+3000 💎+30', 'text-amber-300'); }); }, 2200); }
+      }
+      window.STORY_BUFF = () => 1 + 0.02 * S.frags.length;
+
+      /* ---- 일지 ---- */
+      function openJournal() {
+        const sgNow = stageOf(state.wave || 1);
+        let h = '<div class="jr-sec"><div class="jr-h">🌠 별조각 (' + S.frags.length + '/12) · 공격·체력 +' + (S.frags.length * 2) + '%</div><div class="jr-frags">';
+        for (let i = 0; i < 12; i++) h += '<div class="jr-fr' + (S.frags.indexOf(i) >= 0 ? ' on' : '') + '" title="' + CH[i].f + '">' + (S.frags.indexOf(i) >= 0 ? '★' : '·') + '</div>';
+        h += '</div>' + (S.end ? '<div style="margin-top:8px;font-size:12px;color:#fde68a;font-weight:800">🏆 제1부 클리어 · 별빛 지킴이 — 별빛 시련 진행 중</div>' : '') + '</div>';
+        h += '<div class="jr-sec"><div class="jr-h">📜 이야기 기록</div>';
+        for (let i = 0; i < 12; i++) {
+          const open = S.seen[i] || i <= sgNow;
+          h += open ? '<div class="jr-ch"><b>제' + (i + 1) + '장 · ' + CH[i].t + '</b> <span style="color:#94a3b8">' + BIOMES[i % 4].icon + ' ' + BIOMES[i % 4].name + '</span><br>' + CH[i].sum + '</div>'
+            : '<div class="jr-ch lock"><b>제' + (i + 1) + '장 · ???</b><br>아직 닿지 못한 이야기.</div>';
+        }
+        h += '</div><div class="jr-sec"><div class="jr-h">👥 동료 이야기</div>';
+        const ids = Object.keys(state.owned || {}).map(Number).filter(id => HERO_DB.some(x => x.id === id)).slice(0, 48);
+        ids.forEach(id => {
+          const x = HERO_DB.find(y => y.id === id); let p = ''; try { p = heroPortrait(x.img); } catch (e) {}
+          const r = (RACES.find(q => q.id === x.race) || {}).name || '';
+          h += '<div class="jr-hero">' + (p ? '<img src="' + p + '">' : '<div style="width:38px;font-size:24px">🧙</div>') + '<div><b>' + x.name + '</b> <span style="color:#94a3b8">' + r + ' · ' + x.archName + '</span><br>' + (RLORE[x.race] || '여행길에서 만난 이가') + ' ' + (ELORE[x.elem] || '별빛에 이끌려') + ' 승려의 곁에 섰다. 주특기는 「' + x.skillName + '」.</div></div>';
+        });
+        if (!ids.length) h += '<div style="color:#94a3b8;font-size:12px">아직 동료가 없습니다. ✨소환으로 동료를 불러 보세요.</div>';
+        h += '</div>';
+        openModal('📖 별빛 일지', h);
+      }
+      const jb = document.getElementById('btn-open-story'); if (jb) jb.onclick = openJournal;
+      return { begin, onWave, onBossSpawn, onBossDown, play, openJournal, S: () => S };
+    })();
+
     function beginGame(continueSave) {
       GameAudio.init();
       GameAudio.summon();
       if (continueSave) loadGame();
       try { if (continueSave) { const _n = HUB.claim(2); if (_n > 0) { state.gold += _n * 300; setTimeout(() => { const t = document.createElement('div'); t.textContent = '🌌 디펜스에서 만난 영웅 ' + _n + '명! 💰+' + (_n * 300); t.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:9999;background:rgba(30,20,70,.92);color:#fde68a;padding:10px 16px;border-radius:14px;font-weight:800;font-size:13px;border:1px solid #a78bfa'; document.body.appendChild(t); setTimeout(() => t.remove(), 3500); }, 800); } } } catch (e) {}
+      try { STORY.begin(!!continueSave); } catch (e) {}
       GEAR.ensureStart();
       DROP.clear(); state.ult = 0;
       SKL.apply();
