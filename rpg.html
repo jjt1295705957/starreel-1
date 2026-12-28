@@ -1994,6 +1994,7 @@
     function saveGame() {
       try { HUB.record(2, Object.keys(state.owned).map(id => { const h = HERO_DB.find(x => x.id === +id); const m = h && !h.off ? (h.img === 52 ? 49 : h.img === 55 ? 32 : h.img) : null; return m; }).filter(x => x != null && [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 56, 59, 60, 61, 62, 63, 64, 65, 66, 67].indexOf(x) >= 0)); } catch (e) {}
       try {
+        if (window.__noSave) return;
         localStorage.setItem(SAVE_KEY, JSON.stringify({
           gold: state.gold, shards: state.shards, sp: state.sp,
           level: state.level, exp: state.exp, expMax: state.expMax,
@@ -4398,8 +4399,8 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
     /* ===================== 📖 스토리 시스템 (프롤로그 · 챕터 · 보스 대사 · 별조각 · 일지 · 엔딩) ===================== */
     window.STORY = (function () {
       const K = 'starreel_story_v1';
-      let S = { frags: [], seen: {}, end: 0 };
-      const load = () => { try { const d = JSON.parse(localStorage.getItem(K) || 'null'); if (d) S = Object.assign({ frags: [], seen: {}, end: 0 }, d); } catch (e) {} };
+      let S = { frags: [], seen: {}, end: 0, end2: 0, reb: 0, titles: [] };
+      const load = () => { try { const d = JSON.parse(localStorage.getItem(K) || 'null'); if (d) S = Object.assign({ frags: [], seen: {}, end: 0, end2: 0, reb: 0, titles: [] }, d); } catch (e) {} };
       const save = () => { try { localStorage.setItem(K, JSON.stringify(S)); } catch (e) {} };
       const SPK = {
         monk: { n: '무명 승려', ic: '🧘', c: '#fcd34d' },
@@ -4459,7 +4460,61 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
         ['lord', '(희미해지며) 멈춤도… 한때의 쉼일 뿐… 별이 질 때마다… 나는 돌아온다…'],
         ['monk', '그때도 돌려주마. 별이 질 때마다.'],
         ['narr', '— 제1부 끝 —'],
-        ['narr', '별빛은 계속 흩어진다. 「별빛 시련」이 열렸습니다. 얼마나 멀리 갈 수 있을까요?']
+        ['lumi', '…기다려요. 군주의 성이 하늘에 나타났어요. 이야기는 아직 끝나지 않았어요!'], ['narr', '— 2부 「군주의 기억」이 열렸습니다 (61웨이브~) —']
+      ];
+
+      const CH2 = [
+        { t: '기억의 문', f: '첫 그림자 조각', sum: '릴이 돌자 닫혀 있던 군주의 성이 열렸다. 성 곳곳에 슬픔의 기억이 스며 있었다.',
+          intro: [['narr', '릴이 다시 돌자, 닫혀 있던 군주의 성이 열렸다.'], ['lumi', '이 성… 처음 와 보는데 이상하게 슬퍼요.'], ['monk', '군주의 기억이 벽마다 스며 있다.']],
+          bi: '돌아가라… 이곳은 슬픔이 잠든 곳이다…', bd: '문이 열린다. 기억을 보게 될 것이다.' },
+        { t: '첫 번째 수호자', f: '녹턴의 맹세', sum: '녹턴은 처음 릴을 돌린 첫 번째 수호자였다. 모든 별을 지키겠다는 맹세가 그의 시작이었다.',
+          intro: [['lord', '(기억 속) 나는 처음 릴을 돌린 자. 모든 별을 지키겠다고 맹세했지.'], ['lumi', '녹턴님이… 릴의 첫 수호자였다니.']],
+          bi: '맹세는… 지켜져야 한다… 그것이 전부다…', bd: '맹세를 아는 자가 있었군.' },
+        { t: '사라진 이름', f: '잃어버린 이름', sum: '녹턴에게는 소중한 사람이 있었다. 이름조차 지워졌지만 그가 지키려 했던 이였다.',
+          intro: [['narr', '릴은 돌 때마다 무언가를 가져간다. 계절이 지나면 꽃이 지듯.'], ['lumi', '녹턴님에게는 소중한 사람이 있었대요. 이름조차 지워졌지만요.']],
+          bi: '그 이름을 부르지 마라… 불러도 대답이 없으니…', bd: '이름이… 떠오를 것 같다. 세…라…' },
+        { t: '겨울의 편지', f: '편지의 조각', sum: '그녀의 이름은 세라. 별이 지는 밤 함께 졌다. 편지 한 장만이 남았다.',
+          intro: [['narr', '얼어붙은 방 안에 낡은 편지 한 장이 놓여 있다.'], ['lumi', '"세라"… 그분의 이름이에요. 별이 지는 밤에 함께 졌대요.'], ['monk', '그래서 릴을 멈췄군.']],
+          bi: '세라… 세라가 돌아올 때까지 멈춰 있겠다…', bd: '편지를… 읽어 주겠나. 나는 읽을 수가 없었다.' },
+        { t: '돌아오지 않는 봄', f: '끝나지 않은 봄', sum: '봄이 와도 그녀는 오지 않았다. 군주는 봄을 멈추었고, 세상은 끝나지 않는 봄에 갇혔다.',
+          intro: [['narr', '꽃이 피어 있지만 단 한 송이도 지지 않는다. 봄이 끝나지 않는다.'], ['monk', '지지 않는 꽃은… 이미 죽은 꽃이다.']],
+          bi: '시들지 마라… 제발 시들지 마라…!', bd: '꽃이 진다… 그제야 안심이 되는구나.' },
+        { t: '후회의 폭풍', f: '후회의 조각', sum: '군주의 후회가 폭풍이 되어 몰아쳤다. 지키려던 마음이 가장 큰 상처가 되었다.',
+          intro: [['lumi', '후회가 폭풍처럼 몰아쳐요… 조심하세요!'], ['monk', '지키려던 마음이 상처가 되는 일은 흔하다.']],
+          bi: '내가 멈추지 않았다면… 내가 지켰다면…!', bd: '폭풍이… 잦아든다. 후회만은 남겠지.' },
+        { t: '무너진 약속', f: '약속의 조각', sum: '세라는 "계절이 돌아도 다시 만나자"고 약속했었다. 군주는 그 약속을 믿지 못했다.',
+          intro: [['lord', '(기억 속) 세라가 말했다. "계절이 돌아도 우리는 다시 만날 거야."'], ['lumi', '그 약속을… 믿지 못하신 거예요.']],
+          bi: '약속은 거짓이었다… 돌아오지 않았으니…', bd: '그녀는… 늦게 오는 사람이었다. 그걸 잊었군.' },
+        { t: '마지막 수호자', f: '수호자의 조각', sum: '다른 수호자들이 군주에게 맞섰던 날의 기억. 그들은 그를 미워한 것이 아니라 말리려 했다.',
+          intro: [['lumi', '수호자분들은 군주를 미워한 게 아니었어요. 말리려 했던 거예요.'], ['monk', '친구였군.']],
+          bi: '막지 못해 미안하다, 녹턴… 이제야 널 막는다.', bd: '친구여… 끝까지 곁에 못 있어 미안하다.' },
+        { t: '별이 지는 밤', f: '낙성의 조각', sum: '세라가 사라진 그날 밤의 기억. 별이 지는 것은 끝이 아니라 다시 뜨기 위한 것이었다.',
+          intro: [['narr', '별이 하나, 또 하나 떨어진다. 그날 밤의 기억이다.'], ['lumi', '별이 지는 건… 다시 뜨기 위해서래요.'], ['monk', '그걸 군주는 끝까지 몰랐군.']],
+          bi: '별이 진다… 모두 진다… 다 멈추게 해 주마!', bd: '졌다가 다시 뜨는 별… 그런 별도 있었군.' },
+        { t: '붉은 노을', f: '노을빛 조각', sum: '노을 속에서 군주는 처음으로 눈물을 흘렸다. 세상을 얼린 자가 처음 우는 모습이었다.',
+          intro: [['narr', '붉은 노을이 성 전체를 물들인다. 얼음이 한 방울씩 녹는다.'], ['lumi', '군주님이… 울고 계세요.']],
+          bi: '눈물이… 흐르는군… 이것이 시간이란 말인가…', bd: '시간이 흐르는 건… 아프면서도 따뜻하구나.' },
+        { t: '새벽 전의 고요', f: '고요한 새벽 조각', sum: '모든 것이 가장 어두운 시간. 새벽이 오기 전, 군주는 마지막으로 스스로에게 물었다.',
+          intro: [['narr', '가장 어두운 시간. 새벽이 오기 직전의 고요.'], ['lord', '나는… 옳았나. 아니면 두려웠을 뿐인가.'], ['monk', '두려움은 부끄러운 게 아니다. 외면하는 게 부끄러운 것이다.']],
+          bi: '대답하지 마라… 대답을 들으면 나는 사라진다…', bd: '사라지는 게 아니다… 이제 돌아가는 것이군.' },
+        { t: '별빛의 계승자', f: '녹턴의 별', sum: '마지막 싸움. 녹턴은 별이 되어 릴의 중심에서 영원히 빛나기로 했다.',
+          intro: [['narr', '성의 가장 높은 곳. 릴의 중심 앞에 선 녹턴이 승려를 바라본다.'], ['lord', '여기까지 왔구나. 마지막으로, 내 전부를 걸고 시험하겠다.'], ['monk', '받겠다. 그리고 반드시 돌려주겠다. 너의 별빛을.']],
+          bi: '이것이 마지막이다! 내 전부를 보아라!', bd: '…고맙다. 이제 세라를 만나러 가도 되겠구나.' }
+      ];
+      const ENDING2 = [
+        ['narr', '녹턴의 몸이 부드러운 빛으로 흩어진다.'],
+        ['lord', '이제야 알겠다. 별이 지는 건 끝이 아니라, 다시 뜨기 위한 것이었음을.'],
+        ['lumi', '녹턴님…! 릴의 중심으로 가시는 거예요?'],
+        ['lord', '새벽의 별이 되어 릴을 지키겠다. 이번에는 멈추지 않고, 함께 돌면서.'],
+        ['monk', '그럼 우리는 아침을 맞이하겠군.'],
+        ['narr', '하늘 한가운데 새로운 별 하나가 빛난다. 새벽이 밝아 온다.'],
+        ['narr', '— 완결 · 칭호 「별빛의 계승자」를 얻었습니다 —'],
+        ['lumi', '이제 일지에서 「별빛 환생」을 선택할 수 있어요. 처음부터 다시 걸으며 영구 보너스를 얻어요!']
+      ];
+      const REBIRTH = [
+        ['narr', '별빛 환생. 릴이 다시 처음의 봄으로 돌아간다.'],
+        ['lumi', '또 만났네요, 여행자님! 이번에도 열두 별조각 이야기부터 시작해요.'],
+        ['monk', '이번에는 처음부터 알고 간다. 한결 가볍겠군.']
       ];
       const ENDLESS = ['릴은 돌고 있지만, 새로 떨어진 별조각이 또 수호자를 홀리고 있다.', '군주의 그림자가 다시 길어진다. 시련은 끝나지 않는다.', '더 멀리, 더 높이. 승려의 발걸음은 멈추지 않는다.'];
       const SEAS = ['spring', 'summer', 'autumn', 'winter'];
@@ -4570,21 +4625,22 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
         banner.innerHTML = '<div class="n">' + name + '</div><div class="q">' + q + '</div>'; banner.className = (frag ? 'frag ' : '') + 'show';
       }
       const stageOf = w => Math.floor((w - 1) / 5);
+      const chOf = sg => sg < 12 ? CH[sg] : CH2[sg - 12];
 
       /* ---- 훅 ---- */
       function begin(cont) {
-        if (!cont) { S = { frags: [], seen: {}, end: 0 }; save(); } else load();
-        if (!cont) play(PROLOGUE);
+        if (!cont) { load(); S = { frags: [], seen: {}, end: 0, end2: 0, reb: S.reb || 0, titles: S.titles || [] }; save(); } else load();
+        if (!cont) play(S.reb > 0 ? REBIRTH : PROLOGUE);
       }
       function onWave(w) {
         if (w % 5 !== 1) return;
         const sg = stageOf(w), B = BIOMES[sg % 4];
-        if (sg < 12) {
-          const c = CH[sg];
-          showCard('CHAPTER ' + (sg + 1), c.t, B.icon + ' ' + B.name);
+        if (sg < 24) {
+          const c = chOf(sg);
+          showCard((sg < 12 ? 'CHAPTER ' : '2부 · CHAPTER ') + (sg + 1), c.t, B.icon + ' ' + B.name);
           if (!S.seen[sg]) { S.seen[sg] = 1; save(); setTimeout(() => play(c.intro), 1200); }
         } else {
-          const n = sg - 11;
+          const n = sg - 23;
           showCard('별빛 시련', '시련 ' + n, B.icon + ' ' + B.name);
           if (n === 1 && !S.seen.e1) { S.seen.e1 = 1; save(); }
           if (!S.seen['e' + n] && n <= 6) { S.seen['e' + n] = 1; save(); setTimeout(() => play([['narr', ENDLESS[(n - 1) % ENDLESS.length]]]), 1200); }
@@ -4593,33 +4649,48 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
       function onBossSpawn(e) {
         const w = state.wave, sg = stageOf(w); e.sst = sg;
         const nm = (e.mesh && e.mesh.userData && e.mesh.userData.bossName) || '수호자';
-        const q = sg < 12 ? CH[sg].bi : '별빛이 흔들린다… 시련은 끝나지 않았다!';
+        const q = sg < 24 ? chOf(sg).bi : '별빛이 흔들린다… 시련은 끝나지 않았다!';
         showBanner('⚠️ ' + nm, '“' + q + '”', false);
       }
       function onBossDown(e) {
         const sg = e.sst !== undefined ? e.sst : stageOf(state.wave);
-        if (sg >= 12) { showBanner('✨ 별빛 시련 돌파', '새 별조각의 힘이 느껴진다.', true); state.shards += 2; return; }
+        if (sg >= 24) { showBanner('✨ 별빛 시련 돌파', '새 별조각의 힘이 느껴진다.', true); state.shards += 2 + S.reb; state.gold += 400 * (1 + S.reb); return; }
         if (S.frags.indexOf(sg) >= 0) return;
         S.frags.push(sg); save();
-        const c = CH[sg], g = 150 * (sg + 1), sh = 3 + Math.floor(sg / 2);
+        const c = chOf(sg), g = 150 * (sg + 1), sh = 3 + Math.floor(sg / 2);
         state.gold += g; state.shards += sh;
-        showBanner('✨ ' + c.f + ' 획득!  (' + S.frags.length + '/12)', '“' + c.bd + '”  💰+' + g + '  💎+' + sh + '  공격·체력 +2%', true);
+        showBanner('✨ ' + c.f + ' 획득!  (' + S.frags.length + '/24)', '“' + c.bd + '”  💰+' + g + '  💎+' + sh + '  공격·체력 +' + (sg < 12 ? 2 : 1) + '%', true);
         try { const pst = getPlayerStats(); state.player.maxHp = pst.maxHp; } catch (x) {}
-        if (sg === 11 && !S.end) { S.end = 1; save(); setTimeout(() => { play(ENDING, () => { state.gold += 3000; state.shards += 30; showToast('🏆 제1부 클리어! 💰+3000 💎+30', 'text-amber-300'); }); }, 2200); }
+        if (sg === 23 && !S.end2) { S.end2 = 1; if (S.titles.indexOf('별빛의 계승자') < 0) S.titles.push('별빛의 계승자'); save(); setTimeout(() => { play(ENDING2, () => { state.gold += 12000; state.shards += 100; showToast('🏆 완결! 💰+12000 💎+100 · 칭호 별빛의 계승자', 'text-amber-300'); }); }, 2200); }
+        if (sg === 11 && !S.end) { S.end = 1; if (S.titles.indexOf('별빛 지킴이') < 0) S.titles.push('별빛 지킴이'); save(); setTimeout(() => { play(ENDING, () => { state.gold += 3000; state.shards += 30; showToast('🏆 제1부 클리어! 💰+3000 💎+30', 'text-amber-300'); }); }, 2200); }
       }
-      window.STORY_BUFF = () => 1 + 0.02 * S.frags.length;
+      window.STORY_BUFF = () => 1 + 0.02 * S.frags.filter(x => x < 12).length + 0.01 * S.frags.filter(x => x >= 12).length + 0.05 * (S.reb || 0);
 
       /* ---- 일지 ---- */
+      function rebirth() {
+        if (!S.end2) return;
+        if (!confirm('별빛 환생을 하면 웨이브·장비·영웅이 처음부터 시작됩니다.\n영구 보너스(+5%)와 칭호는 유지돼요. 진행할까요?')) return;
+        S.reb = (S.reb || 0) + 1; S.frags = []; S.seen = {}; S.end = 0; S.end2 = 0; save();
+        window.__noSave = true;
+        try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+        location.reload();
+      }
       function openJournal() {
-        const sgNow = stageOf(state.wave || 1);
-        let h = '<div class="jr-sec"><div class="jr-h">🌠 별조각 (' + S.frags.length + '/12) · 공격·체력 +' + (S.frags.length * 2) + '%</div><div class="jr-frags">';
+        const sgNow = stageOf(state.wave || 1), n1 = S.frags.filter(x => x < 12).length, n2 = S.frags.filter(x => x >= 12).length;
+        let h = '';
+        if ((S.titles && S.titles.length) || S.reb) h += '<div class="jr-sec"><div class="jr-h">🏅 칭호 · 환생</div><div style="font-size:12.5px;color:#fde68a;font-weight:800;line-height:1.7">' + (S.titles || []).map(t => '「' + t + '」').join(' ') + (S.reb ? '<br>🔄 별빛 환생 ' + S.reb + '회 · 영구 공격·체력 +' + (S.reb * 5) + '%' : '') + '</div></div>';
+        h += '<div class="jr-sec"><div class="jr-h">🌠 1부 별조각 (' + n1 + '/12) · +' + (n1 * 2) + '%</div><div class="jr-frags">';
         for (let i = 0; i < 12; i++) h += '<div class="jr-fr' + (S.frags.indexOf(i) >= 0 ? ' on' : '') + '" title="' + CH[i].f + '">' + (S.frags.indexOf(i) >= 0 ? '★' : '·') + '</div>';
-        h += '</div>' + (S.end ? '<div style="margin-top:8px;font-size:12px;color:#fde68a;font-weight:800">🏆 제1부 클리어 · 별빛 지킴이 — 별빛 시련 진행 중</div>' : '') + '</div>';
-        h += '<div class="jr-sec"><div class="jr-h">📜 이야기 기록</div>';
-        for (let i = 0; i < 12; i++) {
-          const open = S.seen[i] || i <= sgNow;
-          h += open ? '<div class="jr-ch"><b>제' + (i + 1) + '장 · ' + CH[i].t + '</b> <span style="color:#94a3b8">' + BIOMES[i % 4].icon + ' ' + BIOMES[i % 4].name + '</span><br>' + CH[i].sum + '</div>'
-            : '<div class="jr-ch lock"><b>제' + (i + 1) + '장 · ???</b><br>아직 닿지 못한 이야기.</div>';
+        h += '</div></div><div class="jr-sec"><div class="jr-h">🌑 2부 그림자 조각 (' + n2 + '/12) · +' + n2 + '%</div><div class="jr-frags">';
+        for (let i = 12; i < 24; i++) h += '<div class="jr-fr' + (S.frags.indexOf(i) >= 0 ? ' on' : '') + '" title="' + CH2[i - 12].f + '">' + (S.frags.indexOf(i) >= 0 ? '★' : '·') + '</div>';
+        h += '</div>';
+        if (S.end2) h += '<button onclick="STORY.rebirth()" style="margin-top:10px;width:100%;padding:11px;border-radius:14px;font-weight:900;font-size:13px;color:#0b0f19;background:linear-gradient(135deg,#67e8f9,#fbbf24);border:1px solid #fef08a">🔄 별빛 환생 (영구 +5%, 처음부터 다시)</button>';
+        else if (S.end) h += '<div style="margin-top:8px;font-size:12px;color:#fde68a;font-weight:800">🏆 1부 클리어 · 2부 진행 중 (120웨이브 보스를 쓰러뜨리면 완결)</div>';
+        h += '</div><div class="jr-sec"><div class="jr-h">📜 이야기 기록</div>';
+        for (let i = 0; i < 24; i++) {
+          const open = S.seen[i] || i <= sgNow, c = chOf(i), part = i < 12 ? '' : '2부 ';
+          h += open ? '<div class="jr-ch"><b>' + part + '제' + (i + 1) + '장 · ' + c.t + '</b> <span style="color:#94a3b8">' + BIOMES[i % 4].icon + ' ' + BIOMES[i % 4].name + '</span><br>' + c.sum + '</div>'
+            : '<div class="jr-ch lock"><b>' + part + '제' + (i + 1) + '장 · ???</b><br>아직 닿지 못한 이야기.</div>';
         }
         h += '</div><div class="jr-sec"><div class="jr-h">👥 동료 이야기</div>';
         const ids = Object.keys(state.owned || {}).map(Number).filter(id => HERO_DB.some(x => x.id === id)).slice(0, 48);
@@ -4633,7 +4704,7 @@ function drawHeroKit(i,h,T,ph,rc,sk,sw,mv){
         openModal('📖 별빛 일지', h);
       }
       const jb = document.getElementById('btn-open-story'); if (jb) jb.onclick = openJournal;
-      return { begin, onWave, onBossSpawn, onBossDown, play, openJournal, S: () => S };
+      return { begin, onWave, onBossSpawn, onBossDown, play, openJournal, rebirth, S: () => S };
     })();
 
     function beginGame(continueSave) {
